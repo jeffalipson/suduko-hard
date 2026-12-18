@@ -25,7 +25,7 @@ struct MathdokuGameView: View {
     private var nudgeLevels: Int { diagnosis.map(MathHintText.levels(for:)) ?? 1 }
     private var spotlightOn: Bool { hintStep != nil && hintLevel > nudgeLevels }
     private var hintStep: MathStep? {
-        if case .step(let step) = diagnosis { return step }
+        if case .step(let step, _) = diagnosis { return step }
         return nil
     }
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -185,7 +185,14 @@ struct MathdokuGameView: View {
                         changed(s.wrappedValue)
                         startHint(s)
                     },
-                    onClose: { self.diagnosis = nil; hintLevel = 0 })
+                    onClose: { self.diagnosis = nil; hintLevel = 0 },
+                    onPencil: s.wrappedValue.offersPencil(diagnosis) ? {
+                        guard let step = hintStep else { return }
+                        s.wrappedValue.showMe(step)
+                        self.diagnosis = nil
+                        hintLevel = 0
+                        changed(s.wrappedValue)
+                    } : nil)
         }
     }
 

@@ -27,7 +27,7 @@ struct GameView: View {
     private var spotlightOn: Bool { hintStep != nil && hintLevel > nudgeLevels }
 
     private var hintStep: Step? {
-        if case .step(let step) = diagnosis { return step }
+        if case .step(let step, _) = diagnosis { return step }
         return nil
     }
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -207,7 +207,14 @@ struct GameView: View {
                         guard case .mistake(let cell, let kind) = diagnosis else { return }
                         if kind == .wrongDigit { s.wrappedValue.eraseMistake(cell) } else { s.wrappedValue.restoreAnswerMark(cell) }
                         changed(s.wrappedValue)
-                    })
+                    },
+                    onPencil: s.wrappedValue.offersPencil(diagnosis) ? {
+                        guard let step = hintStep else { return }
+                        s.wrappedValue.showMe(step)
+                        self.diagnosis = nil
+                        hintLevel = 0
+                        changed(s.wrappedValue)
+                    } : nil)
         }
     }
 

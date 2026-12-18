@@ -31,11 +31,11 @@ import SudokuCore
             let shown = g.displayedNotes()
             recent = Array((recent + ["\(d)".prefix(90).description]).suffix(6))
             switch d {
-            case .step(let s):
+            case .step(let s, _):
                 lastAsk = nil
                 #expect(s.placements.allSatisfy { puzzle.solution[$0.cell] == $0.digit }, "\(s.technique) places a wrong digit")
                 #expect(!s.eliminations.contains { puzzle.solution[$0.cell] == $0.digit }, "\(s.technique) removes an answer")
-                if !HintEngine.singles.contains(s.technique) {
+                if !HintEngine.clueTechniques.contains(s.technique) {
                     let pattern = s.patternCells + s.patternCandidates.map(\.cell)
                     #expect(!pattern.contains { g.entries[$0] == 0 && shown[$0].isEmpty }, "\(s.technique) uses un-pencilled cells")
                 }

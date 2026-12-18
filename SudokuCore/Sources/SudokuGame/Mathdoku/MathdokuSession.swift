@@ -223,7 +223,7 @@ public struct MathdokuSession: Codable, Equatable, Sendable {
 
     public mutating func useHint(_ level: String) { log.hints[level, default: 0] += 1 }
 
-    /// Applies a hint's step (undoable); counts as a reveal.
+    /// Applies a hint's step (undoable); counts as a reveal when it places a digit.
     public mutating func showMe(_ step: MathStep) {
         record()
         let board = MathdokuHintEngine.playerBoard(self)
@@ -242,7 +242,14 @@ public struct MathdokuSession: Codable, Equatable, Sendable {
             removeNote(cd.digit, around: cd.cell)
         }
         log.hints["showMe", default: 0] += 1
-        log.reveals += 1
+        if !step.placements.isEmpty { log.reveals += 1 }
+    }
+
+    /// The hint's step only narrows cells the player hasn't pencilled and unlocks no digit, so the hint
+    /// offers to pencil those cells in.
+    public func offersPencil(_ d: MathHintDiagnosis) -> Bool {
+        guard !autoCandidateMode, case .step(let s, let then) = d, then == nil, s.placements.isEmpty else { return false }
+        return s.eliminations.contains { entries[$0.cell] == 0 && notes[$0.cell].isEmpty }
     }
 
     // MARK: VoiceOver

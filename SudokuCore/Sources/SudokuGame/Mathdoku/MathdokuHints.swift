@@ -6,7 +6,8 @@ public enum MathHintDiagnosis: Equatable, Sendable {
     case mistake(cell: Int, kind: MistakeKind)
     /// The next step needs pencil marks the player hasn't made yet.
     case incomplete(MathRegion)
-    case step(MathStep)
+    /// `then`: the digit the step unlocks straight away, when one follows.
+    case step(MathStep, then: MathStep? = nil)
     /// Nothing in the catalogue applies.
     case beyond
 
@@ -20,18 +21,97 @@ public enum MathdokuHintEngine {
     /// Techniques a player can use without pencil marks.
     static let noNotesNeeded: Set<MathTechnique> = [.nakedSingle, .hiddenSingle, .cageArithmetic]
 
+    static let singles: [MathTechnique] = [.nakedSingle, .hiddenSingle]
+
     public static func diagnose(_ session: MathdokuSession) -> MathHintDiagnosis {
         if session.isComplete { return .solved }
         for c in 0..<session.cellCount where session.isWrong(c) { return .mistake(cell: c, kind: .wrongDigit) }
         for c in 0..<session.cellCount where session.ruledOutAnswer(c) { return .mistake(cell: c, kind: .removedAnswer) }
         let shown = usableNotes(session)
         let board = playerBoard(session)
+        let solution = session.puzzle.solution
         guard let step = MathdokuSolver.nextStep(on: board) else { return .beyond }
-        if !noNotesNeeded.contains(step.technique),
-           let bare = step.cells.first(where: { session.entries[$0] == 0 && shown[$0].isEmpty }) {
-            return .incomplete(step.regions.first { region(region: $0, contains: bare, in: session) } ?? .row(bare / session.n))
+        func bareCell(of s: MathStep) -> Int? {
+            guard !noNotesNeeded.contains(s.technique) else { return nil }
+            return s.cells.first { session.entries[$0] == 0 && shown[$0].isEmpty }
         }
-        return .step(step)
+        guard let bare = bareCell(of: step) else {
+            // As a person would: of the steps this easy, take one that gives a digit to place.
+            if step.placements.isEmpty {
+                for s in alternatives(to: step, on: board) where bareCell(of: s) == nil {
+                    if let next = unlocked(by: s, on: board, solution: solution) { return .step(s, then: next) }
+                }
+            }
+            return .step(step)
+        }
+        // The easiest step runs through cells the player hasn't pencilled: look for one of the same
+        // difficulty in the part they have pencilled before asking for marks.
+        if let visible = visibleStep(board: board, bare: Set((0..<session.cellCount).filter { session.entries[$0] == 0 && shown[$0].isEmpty }),
+                                     solution: solution, upTo: step.technique.level),
+           bareCell(of: visible) == nil {
+            return .step(visible, then: unlocked(by: visible, on: board, solution: solution))
+        }
+        return .incomplete(step.regions.first { region(region: $0, contains: bare, in: session) } ?? .row(bare / session.n))
+    }
+
+    /// Steps no harder than `first` found on `board` as it stands: `first`, the first instance of each
+    /// later technique of the same level, and Cage Arithmetic in every cage.
+    static func alternatives(to first: MathStep, on board: MathdokuBoard) -> [MathStep] {
+        // Contradiction (level 4) is trial and error: nothing to weigh it against.
+        guard first.technique.level <= 3, let start = MathdokuSolver.order.firstIndex(of: first.technique) else { return [first] }
+        var out = [first]
+        for t in MathdokuSolver.order[start...] where t.level <= first.technique.level {
+            if t == .cageArithmetic {
+                out += MathdokuSolver.cageArithmeticSteps(on: board).filter { $0 != first }
+            } else if t != first.technique, let s = MathdokuSolver.step(t, on: board) {
+                out.append(s)
+            }
+        }
+        return out
+    }
+
+    /// The single `step` makes available straight away, if any (checked against the answer).
+    static func unlocked(by step: MathStep, on board: MathdokuBoard, solution: [Int]) -> MathStep? {
+        guard step.placements.isEmpty, !step.eliminations.isEmpty else { return nil }
+        var b = board
+        b.apply(step)
+        for t in singles {
+            if let next = MathdokuSolver.step(t, on: b), let p = next.placements.first {
+                return solution[p.cell] == p.digit ? next : nil
+            }
+        }
+        return nil
+    }
+
+    /// The first step whose pattern avoids un-pencilled cells, no harder than `level`. Steps through
+    /// those cells are skipped by applying their (answer-checked) effects to those cells only, so the
+    /// search moves on while pencilled cells keep exactly what the player sees. The step returned is
+    /// trimmed to eliminations that are real on the player's board.
+    static func visibleStep(board: MathdokuBoard, bare: Set<Int>, solution: [Int], upTo level: Int) -> MathStep? {
+        var masked = board
+        for _ in 0..<60 {
+            guard let s = MathdokuSolver.nextStep(on: masked, maxLevel: level) else { return nil }
+            let touched = s.cells + s.placements.map(\.cell)
+            let sound = s.placements.allSatisfy { solution[$0.cell] == $0.digit } && s.eliminations.allSatisfy { solution[$0.cell] != $0.digit }
+            if sound && (noNotesNeeded.contains(s.technique) || !touched.contains(where: bare.contains)) {
+                let eliminations = s.eliminations.filter { board.candidates[$0.cell].contains($0.digit) }
+                if !eliminations.isEmpty || !s.placements.isEmpty {
+                    return MathStep(technique: s.technique, placements: s.placements, eliminations: eliminations,
+                                    cells: s.cells, digits: s.digits, regions: s.regions, options: s.options)
+                }
+            }
+            var progressed = false
+            for e in s.eliminations where bare.contains(e.cell) && solution[e.cell] != e.digit && masked.candidates[e.cell].contains(e.digit) {
+                masked.candidates[e.cell].remove(e.digit)
+                progressed = true
+            }
+            for p in s.placements where bare.contains(p.cell) && solution[p.cell] == p.digit && masked.values[p.cell] == 0 {
+                masked.candidates[p.cell] = CandidateSet([p.digit])
+                progressed = true
+            }
+            if !progressed { return nil }
+        }
+        return nil
     }
 
     static func region(region: MathRegion, contains cell: Int, in s: MathdokuSession) -> Bool {
@@ -42,10 +122,17 @@ public enum MathdokuHintEngine {
         }
     }
 
-    /// The player's position: their digits, and their notes where they made any.
+    /// What the player knows: their digits, their notes where they made any, and elsewhere what the
+    /// row, column and cage clue allow (what Auto Pencil would show), since that's read off the clue.
     public static func playerBoard(_ session: MathdokuSession) -> MathdokuBoard {
         var board = MathdokuBoard(n: session.n, cages: session.puzzle.cages, values: session.entries)
         let shown = usableNotes(session)
+        for cage in session.puzzle.cages {
+            let possible = cage.possibleDigits(n: session.n)
+            for c in cage.cells where session.entries[c] == 0 && shown[c].isEmpty {
+                board.candidates[c] = board.candidates[c].intersection(possible)
+            }
+        }
         for c in 0..<session.cellCount where session.entries[c] == 0 && !shown[c].isEmpty {
             board.candidates[c] = shown[c].intersection(board.candidates[c])
         }
@@ -64,7 +151,7 @@ public enum MathdokuHintEngine {
 public enum MathHintText {
     public static func levels(for diagnosis: MathHintDiagnosis) -> Int {
         switch diagnosis {
-        case .step: 3
+        case .step(let step, let then): then.map { saysAlready(step, $0) } == false ? 4 : 3
         case .mistake: 3
         default: 1
         }
@@ -85,22 +172,90 @@ public enum MathHintText {
             case 2: return "\(first) It's in row \(cell / puzzle.n + 1)."
             default: return "\(first) It's r\(cell / puzzle.n + 1)c\(cell % puzzle.n + 1)."
             }
-        case .step(let step):
+        case .step(let step, let then):
             let t = step.technique
-            // Cage steps list the digits they rule out; the others name the digit they're about.
-            let rulesOut = t == .cageArithmetic || t == .cagePair
-            let core = step.digits.isEmpty ? "Try \(t.name)"
-                : "Try \(t.name) \(rulesOut ? "to rule out" : "with") \(digitList(step.digits))"
-            let places = step.regions.prefix(rulesOut ? 2 : 1).map { name($0, puzzle) }
+            let n = puzzle.n
+            // Cage steps are about the cage, so they name it rather than a list of digits.
+            let cageStep = t == .cageArithmetic || t == .cagePair
+            var places = step.regions.prefix(cageStep ? 2 : 1).map { name($0, puzzle) }
+            if t == .nakedSingle, let c = step.cells.first { places = [cell(c, n)] }
+            let place = places.isEmpty ? "" : " in " + places.joined(separator: " and ")
             switch level {
             case ...1:
                 return "Try \(t.name)."
             case 2:
-                return core + "."
+                if cageStep { return "Try \(t.name)\(place)." }
+                return step.digits.isEmpty ? "Try \(t.name)." : "Try \(t.name) with \(digitList(step.digits))."
             default:
-                return places.isEmpty ? core + "." : "\(core) in \(places.joined(separator: " and "))."
+                var text = cageStep || step.digits.isEmpty ? "Try \(t.name)\(place)." : "Try \(t.name) with \(digitList(step.digits))\(place)."
+                if let so = conclusion(step, puzzle) { text += " " + so }
+                if level >= 4, let then, !saysAlready(step, then) { text += " " + payoff(then, puzzle) }
+                return text
             }
         }
+    }
+
+    static func cell(_ c: Int, _ n: Int) -> String { "r\(c / n + 1)c\(c % n + 1)" }
+
+    /// What an elimination step proves: "The 2× cage must be 1 and 2.", "So r1c1 can only be 3 or 4.",
+    /// "So 6 is out of r2c1 and r2c4." Nil for placements.
+    public static func conclusion(_ step: MathStep, _ puzzle: MathdokuPuzzle) -> String? {
+        guard step.placements.isEmpty, !step.eliminations.isEmpty else { return nil }
+        let n = puzzle.n
+        if !step.options.isEmpty {
+            // One cage whose empty cells share the same digits, exactly as many as cells: it must be those.
+            if case .cage(let ci)? = step.regions.first, step.regions.count == 1 {
+                let sets = Set(step.options.values)
+                // Only when the cells all share a line: elsewhere a Mathdoku cage may repeat a digit.
+                let cs = Array(step.options.keys)
+                let oneLine = Set(cs.map { $0 / n }).count == 1 || Set(cs.map { $0 % n }).count == 1
+                if oneLine, sets.count == 1, let only = sets.first, only.count == step.options.count, only.count > 1 {
+                    let all = step.options.count == puzzle.cages[ci].cells.count
+                    return "\(all ? "It" : "Its empty cells") must be \(HintText.digits(only.digits, "and"))."
+                }
+            }
+            let touched = Array(Set(step.eliminations.map(\.cell))).sorted()
+            var groups: [(cells: [Int], left: CandidateSet)] = []
+            for c in touched {
+                guard let left = step.options[c] else { groups = []; break }
+                if let i = groups.firstIndex(where: { $0.left == left }) { groups[i].cells.append(c) } else { groups.append(([c], left)) }
+            }
+            if !groups.isEmpty, groups.count <= 3, groups.allSatisfy({ !$0.left.isEmpty && $0.left.count <= 4 }) {
+                return "So " + groups.map { "\(cells($0.cells, n)) can only be \(HintText.digits($0.left.digits, "or"))" }
+                    .joined(separator: "; ") + "."
+            }
+        }
+        // Digits that leave the same cells go together: "8 and 9 are out of r8c6 and r9c6".
+        var byCells: [(cells: [Int], digits: [Int])] = []
+        let cellSets = Dictionary(grouping: step.eliminations, by: \.digit).mapValues { Array(Set($0.map(\.cell))).sorted() }
+        for d in cellSets.keys.sorted() {
+            let cs = cellSets[d]!
+            if let i = byCells.firstIndex(where: { $0.cells == cs }) { byCells[i].digits.append(d) } else { byCells.append((cs, [d])) }
+        }
+        if byCells.count > 3 { return "So \(step.eliminations.count) candidates can go." }
+        return "So " + byCells.map { "\(HintText.digits($0.digits, "and")) \($0.digits.count > 1 ? "are" : "is") out of \(cells(Array(Set($0.cells)).sorted(), n))" }
+            .joined(separator: "; ") + "."
+    }
+
+    /// The step's conclusion already names the digit it unlocks, so the payoff would only repeat it.
+    static func saysAlready(_ step: MathStep, _ next: MathStep) -> Bool {
+        guard let p = next.placements.first, next.technique == .nakedSingle else { return false }
+        return step.options[p.cell] == CandidateSet([p.digit])
+    }
+
+    /// The digit a step unlocks: "That leaves r2c4 as the only place for 3 in row 2."
+    public static func payoff(_ next: MathStep, _ puzzle: MathdokuPuzzle) -> String {
+        guard let p = next.placements.first else { return "" }
+        if next.technique == .hiddenSingle, let r = next.regions.first {
+            return "That leaves \(cell(p.cell, puzzle.n)) as the only place for \(p.digit) in \(name(r, puzzle))."
+        }
+        return "That leaves \(cell(p.cell, puzzle.n)) as \(p.digit)."
+    }
+
+    static func cells(_ cs: [Int], _ n: Int) -> String {
+        let names = cs.map { cell($0, n) }
+        if names.count > 4 { return names.prefix(3).joined(separator: ", ") + " and \(names.count - 3) more cells" }
+        return HintText.list(names, "and")
     }
 
     /// "4", "3 and 5", "1, 4 and 6"; runs of three or more collapse to a range: "1–9", "2–4 and 7".
