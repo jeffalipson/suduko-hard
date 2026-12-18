@@ -13,10 +13,13 @@ public struct MathStep: Hashable, Sendable {
     /// Digits the pattern is about.
     public let digits: [Int]
     public let regions: [MathRegion]
+    /// For cage steps: what each empty cell of the cage(s) can still be once the step is made.
+    public let options: [Int: CandidateSet]
 
     public init(technique: MathTechnique, placements: [CellDigit] = [], eliminations: [CellDigit] = [],
-                cells: [Int] = [], digits: [Int] = [], regions: [MathRegion] = []) {
+                cells: [Int] = [], digits: [Int] = [], regions: [MathRegion] = [], options: [Int: CandidateSet] = [:]) {
         self.technique = technique
+        self.options = options
         self.placements = placements
         self.eliminations = eliminations
         self.cells = cells
@@ -115,20 +118,34 @@ public enum MathdokuSolver {
 
     static func cageArithmetic(_ b: MathdokuBoard) -> MathStep? {
         let grid = b.optionGrid
-        for (ci, cage) in b.cages.enumerated() where cage.cells.contains(where: { b.values[$0] == 0 }) {
-            let fs = cage.fillings(n: b.n, candidates: grid)
-            guard !fs.isEmpty else { continue }
-            var elims: [CellDigit] = []
-            for (i, cell) in cage.cells.enumerated() where b.values[cell] == 0 {
-                let allowed = CandidateSet(fs.map { $0[i] })
-                for d in b.candidates[cell].subtracting(allowed).digits { elims.append(CellDigit(cell: cell, digit: d)) }
-            }
-            if !elims.isEmpty {
-                return MathStep(technique: .cageArithmetic, eliminations: elims, cells: cage.cells,
-                                digits: Array(Set(elims.map(\.digit))).sorted(), regions: [.cage(ci)])
-            }
+        for ci in b.cages.indices {
+            if let s = cageArithmetic(b, cage: ci, grid: grid) { return s }
         }
         return nil
+    }
+
+    /// Cage Arithmetic in every cage where it removes something, each worked out on `b` as it stands
+    /// (its eliminations stay inside its own cage, so they don't depend on one another).
+    public static func cageArithmeticSteps(on b: MathdokuBoard) -> [MathStep] {
+        let grid = b.optionGrid
+        return b.cages.indices.compactMap { cageArithmetic(b, cage: $0, grid: grid) }
+    }
+
+    static func cageArithmetic(_ b: MathdokuBoard, cage ci: Int, grid: [CandidateSet]) -> MathStep? {
+        let cage = b.cages[ci]
+        guard cage.cells.contains(where: { b.values[$0] == 0 }) else { return nil }
+        let fs = cage.fillings(n: b.n, candidates: grid)
+        guard !fs.isEmpty else { return nil }
+        var elims: [CellDigit] = []
+        var options: [Int: CandidateSet] = [:]
+        for (i, cell) in cage.cells.enumerated() where b.values[cell] == 0 {
+            let allowed = CandidateSet(fs.map { $0[i] })
+            options[cell] = b.candidates[cell].intersection(allowed)
+            for d in b.candidates[cell].subtracting(allowed).digits { elims.append(CellDigit(cell: cell, digit: d)) }
+        }
+        guard !elims.isEmpty else { return nil }
+        return MathStep(technique: .cageArithmetic, eliminations: elims, cells: cage.cells,
+                        digits: Array(Set(elims.map(\.digit))).sorted(), regions: [.cage(ci)], options: options)
     }
 
     // MARK: Level 2
@@ -249,15 +266,17 @@ public enum MathdokuSolver {
                     }
                 }
                 var elims: [CellDigit] = []
+                var options: [Int: CandidateSet] = [:]
                 for (cage, ok) in [(ca, okA), (cb, okB)] {
                     for (i, cell) in cage.cells.enumerated() where b.values[cell] == 0 {
                         let allowed = CandidateSet(ok.map { $0[i] })
+                        options[cell] = b.candidates[cell].intersection(allowed)
                         for d in b.candidates[cell].subtracting(allowed).digits { elims.append(CellDigit(cell: cell, digit: d)) }
                     }
                 }
                 if !elims.isEmpty {
                     return MathStep(technique: .cagePair, eliminations: elims, cells: ca.cells + cb.cells,
-                                    digits: Array(Set(elims.map(\.digit))).sorted(), regions: [.cage(a), .cage(c)])
+                                    digits: Array(Set(elims.map(\.digit))).sorted(), regions: [.cage(a), .cage(c)], options: options)
                 }
             }
         }

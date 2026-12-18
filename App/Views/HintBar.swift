@@ -21,6 +21,8 @@ struct HintBar: View {
     let onAutoCandidates: () -> Void
     let onClose: () -> Void
     var onFix: () -> Void = {}
+    /// Pencils in what the step leaves, for cells the player hasn't marked (nil: not offered).
+    var onPencil: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -54,6 +56,10 @@ struct HintBar: View {
                     } else if level == nudgeLevels {
                         Button("Show where", action: onSpotlight).buttonStyle(.bordered).accessibilityIdentifier("hintSpotlight")
                     }
+                    // Pencils in what the step leaves, in cells the player hasn't marked.
+                    if let onPencil, level >= nudgeLevels {
+                        Button("Pencil in", action: onPencil).buttonStyle(.bordered).accessibilityIdentifier("hintPencil")
+                    }
                     Button("Lesson", action: onLesson).buttonStyle(.borderedProminent).accessibilityIdentifier("hintLesson")
                 }
             }
@@ -70,13 +76,13 @@ extension HintBar {
     /// A Sudoku hint.
     init(diagnosis: HintDiagnosis, level: Int, nudgeLevels: Int, cages: [Cage], answer: Int?, onMore: @escaping () -> Void,
          onSpotlight: @escaping () -> Void, onLesson: @escaping () -> Void, onAutoCandidates: @escaping () -> Void,
-         onClose: @escaping () -> Void, onFix: @escaping () -> Void) {
+         onClose: @escaping () -> Void, onFix: @escaping () -> Void, onPencil: (() -> Void)? = nil) {
         let isStep: Bool
         if case .step = diagnosis { isStep = true } else { isStep = false }
         self.init(message: HintText.message(diagnosis, level: level, cages: cages, answer: answer), isMistake: diagnosis.isMistake,
                   isStep: isStep, offersAutoPencil: HintText.offersAutoCandidates(diagnosis),
                   fixLabel: HintText.fixLabel(diagnosis, level: level), level: level, nudgeLevels: nudgeLevels,
                   onMore: onMore, onSpotlight: onSpotlight, onLesson: onLesson, onAutoCandidates: onAutoCandidates,
-                  onClose: onClose, onFix: onFix)
+                  onClose: onClose, onFix: onFix, onPencil: onPencil)
     }
 }

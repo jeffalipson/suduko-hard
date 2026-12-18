@@ -4,6 +4,9 @@ import SudokuGame
 
 struct GameView: View {
     let key: QueueKey
+    /// Set for a daily puzzle: saved in its own slot, and solving it marks the day.
+    var daily: DailyKey? = nil
+    private var slot: String { daily?.slot ?? key.name }
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
@@ -27,7 +30,7 @@ struct GameView: View {
     private var spotlightOn: Bool { hintStep != nil && hintLevel > nudgeLevels }
 
     private var hintStep: Step? {
-        if case .step(let step) = diagnosis { return step }
+        if case .step(let step, _) = diagnosis { return step }
         return nil
     }
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -42,7 +45,7 @@ struct GameView: View {
         }
         .onAppear {
             // Opening a game (new or resumed) starts the clock; pausing only applies while away.
-            guard var s = model.resumable(key) else { return }
+            guard var s = model.resumable(slot: slot) else { return }
             s.setPaused(false)
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-auto") { s.setAutoCandidates(true) }   // screenshots
@@ -65,10 +68,10 @@ struct GameView: View {
         }
         .onDisappear {
             // Keep the clock's progress when leaving (moves save themselves; ticks don't).
-            if let s = session, !s.isComplete { model.update(s, for: key) }
+            if let s = session, !s.isComplete { model.update(s, slot: slot) }
         }
         .onChange(of: phase) { _, new in
-            if new != .active, var s = session, !s.isComplete { s.setPaused(true); session = s; model.update(s, for: key) }
+            if new != .active, var s = session, !s.isComplete { s.setPaused(true); session = s; model.update(s, slot: slot) }
         }
     }
 
@@ -109,7 +112,7 @@ struct GameView: View {
         .onChange(of: showCageHelper) { _, open in if !open { boardFocused = true } }
         .onKeyPress(phases: .down) { press in handleKey(press, s) }
         .regularWidthTypeBoost(regular)
-        .navigationTitle("\(key.mode.rawValue.capitalized) · \(key.tier.name.capitalized)")
+        .navigationTitle("\(daily == nil ? "" : "Daily · ")\(key.mode.rawValue.capitalized) · \(key.tier.name.capitalized)")
         .navigationBarTitleDisplayMode(.inline)
         // Only the back arrow leaves the game: an edge swipe is too easy to trigger from the left column.
         .navigationBarBackButtonHidden(true)
@@ -124,7 +127,7 @@ struct GameView: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button(s.wrappedValue.isPaused ? "Resume" : "Pause", systemImage: s.wrappedValue.isPaused ? "play.fill" : "pause.fill") {
                     s.wrappedValue.setPaused(!s.wrappedValue.isPaused)
-                    model.update(s.wrappedValue, for: key)
+                    model.update(s.wrappedValue, slot: slot)
                 }
                 .accessibilityIdentifier("pauseButton")
                 Menu {
@@ -178,7 +181,7 @@ struct GameView: View {
             if s.wrappedValue.isPaused {
                 Button {
                     s.wrappedValue.setPaused(false)
-                    model.update(s.wrappedValue, for: key)
+                    model.update(s.wrappedValue, slot: slot)
                 } label: {
                     Label("Resume", systemImage: "play.fill").font(.title2)
                 }
@@ -207,7 +210,14 @@ struct GameView: View {
                         guard case .mistake(let cell, let kind) = diagnosis else { return }
                         if kind == .wrongDigit { s.wrappedValue.eraseMistake(cell) } else { s.wrappedValue.restoreAnswerMark(cell) }
                         changed(s.wrappedValue)
-                    })
+                    },
+                    onPencil: s.wrappedValue.offersPencil(diagnosis) ? {
+                        guard let step = hintStep else { return }
+                        s.wrappedValue.showMe(step)
+                        self.diagnosis = nil
+                        hintLevel = 0
+                        changed(s.wrappedValue)
+                    } : nil)
         }
     }
 
@@ -282,7 +292,7 @@ struct GameView: View {
             // digit counts as a reveal.
             if hintLevel == HintText.mistakeCellLevel { s.wrappedValue.pointOutMistake(cell) }
             if hintLevel == 4 { s.wrappedValue.revealMissingAnswer(cell) }
-            model.update(s.wrappedValue, for: key)
+            model.update(s.wrappedValue, slot: slot)
         } else if hintLevel <= nudgeLevels {
             logHint("nudge\(hintLevel)", s, counting: "nudge")
         } else {
@@ -293,17 +303,17 @@ struct GameView: View {
     private func logHint(_ level: String, _ s: Binding<GameSession>, counting stat: String? = nil) {
         guard loggedLevels.insert(level).inserted else { return }
         s.wrappedValue.useHint(stat ?? level)
-        model.update(s.wrappedValue, for: key)
+        model.update(s.wrappedValue, slot: slot)
     }
 
     private func changed(_ s: GameSession) {
         if hintLevel > 0 && !showLesson { diagnosis = nil; hintLevel = 0 }
         if s.isComplete {
-            model.finish(s, for: key)
+            model.finish(s, slot: slot, daily: daily)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             showCompletion = true
         } else {
-            model.update(s, for: key)
+            model.update(s, slot: slot)
             if let cell = s.selected, model.settings.mistakeHighlighting, s.isWrong(cell) {
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
             }

@@ -5,7 +5,7 @@ import SudokuGame
 @Suite struct HintEngineTests {
     @Test func singlesNeedNoNotes() {
         let g = GameSession(puzzle: classicPuzzle())
-        guard case .step(let step) = HintEngine.diagnose(g) else { Issue.record("expected a step"); return }
+        guard case .step(let step, _) = HintEngine.diagnose(g) else { Issue.record("expected a step"); return }
         #expect(step.technique.tier == .easy)
         #expect(HintText.nudge(step).contains(step.technique.displayName))
     }
@@ -50,7 +50,7 @@ import SudokuGame
 
     @Test func showMeAppliesTheStepAndLogs() {
         var g = GameSession(puzzle: classicPuzzle())
-        guard case .step(let step) = HintEngine.diagnose(g) else { Issue.record("expected a step"); return }
+        guard case .step(let step, _) = HintEngine.diagnose(g) else { Issue.record("expected a step"); return }
         g.showMe(step)
         for p in step.placements { #expect(g.entries[p.cell] == p.digit) }
         #expect(g.log.hints["showMe"] == 1)

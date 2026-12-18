@@ -32,6 +32,9 @@ struct ControlsView<S: PlayableSession>: View {
             }
             if colorMode { palette } else { keypad }
             tools
+                .background(GeometryReader { g in
+                    Color.clear.preference(key: ToolsTopKey.self, value: g.frame(in: .named(ToolsTopKey.space)).minY)
+                })
         }
     }
 
