@@ -7,8 +7,9 @@ import SudokuGame
 enum HomeMode: Hashable { case classic, killer, mathdoku }
 
 /// What the Continue card resumes: a Sudoku queue or a Mathdoku tier.
-private enum ResumeTarget { case sudoku(QueueKey, GameSession), math(Tier, MathdokuSession)
-    var startedAt: Date { switch self { case .sudoku(_, let g): g.startedAt ?? .distantPast; case .math(_, let g): g.startedAt ?? .distantPast } }
+private enum ResumeTarget {
+    case sudoku(QueueKey, GameSession, daily: DailyKey? = nil), math(Tier, MathdokuSession, daily: DailyKey? = nil)
+    var startedAt: Date { switch self { case .sudoku(_, let g, _): g.startedAt ?? .distantPast; case .math(_, let g, _): g.startedAt ?? .distantPast } }
 }
 
 /// Home: the caged wordmark, a Continue card for the game in progress, the Classic/Killer/Mathdoku
@@ -44,11 +45,12 @@ struct HomeView: View {
                                 topBar
                                 CagedWordmark(scale: scale)
                                 if let latest = latestGame { continueCard(latest, scale: scale) }
+                                // Here rather than above the ladder, so all seven tiers fit beside it.
+                                dailyCard(scale: scale)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             VStack(alignment: .leading, spacing: 28) {
                                 ModeSwitch(mode: $homeMode, scale: scale)
-                                dailyCard(scale: scale)
                                 ladder(scale: scale)
                             }
                             .frame(maxWidth: .infinity)
@@ -216,18 +218,28 @@ struct HomeView: View {
     private var latestGame: ResumeTarget? {
         let sudoku = QueueKey.all.compactMap { key in model.resumable(key).map { ResumeTarget.sudoku(key, $0) } }
         let math = Tier.allCases.compactMap { t in model.resumableMath(t).map { ResumeTarget.math(t, $0) } }
-        return (sudoku + math).max { $0.startedAt < $1.startedAt }
+        let daily: [ResumeTarget] = model.dailiesInProgress.compactMap { key in
+            if let mode = key.game.mode {
+                return model.resumable(slot: key.slot).map { .sudoku(QueueKey(mode: mode, tier: key.tier), $0, daily: key) }
+            }
+            return model.resumableMath(slot: key.slot).map { .math(key.tier, $0, daily: key) }
+        }
+        return (sudoku + math + daily).max { $0.startedAt < $1.startedAt }
     }
 
     @ViewBuilder private func continueCard(_ target: ResumeTarget, scale: CGFloat) -> some View {
         switch target {
-        case .sudoku(let key, let game):
-            ContinueCard(title: "\(key.mode.rawValue.capitalized) \(key.tier.name.capitalized)", elapsed: game.elapsed,
+        case .sudoku(let key, let game, let daily):
+            ContinueCard(title: "\(daily == nil ? "" : "Daily ")\(key.mode.rawValue.capitalized) \(key.tier.name.capitalized)", elapsed: game.elapsed,
                          filled: game.filledPercent, scale: scale,
-                         preview: AnyView(BoardView(session: game, settings: GameSettings()) { _ in })) { playing = key }
-        case .math(let tier, let game):
-            ContinueCard(title: "Mathdoku \(tier.name.capitalized)", elapsed: game.elapsed, filled: game.filledPercent, scale: scale,
-                         preview: AnyView(MathdokuBoardView(session: game, settings: GameSettings()) { _ in })) { playingMath = tier }
+                         preview: AnyView(BoardView(session: game, settings: GameSettings()) { _ in })) {
+                if let daily { playingDaily = daily } else { playing = key }
+            }
+        case .math(let tier, let game, let daily):
+            ContinueCard(title: "\(daily == nil ? "" : "Daily ")Mathdoku \(tier.name.capitalized)", elapsed: game.elapsed, filled: game.filledPercent, scale: scale,
+                         preview: AnyView(MathdokuBoardView(session: game, settings: GameSettings()) { _ in })) {
+                if let daily { playingDaily = daily } else { playingMath = tier }
+            }
         }
     }
 
@@ -466,7 +478,7 @@ private struct DailyCard: View {
             VStack(spacing: 4) {
                 Text(tile.key.tier.name.capitalized)
                     .font(.system(.subheadline, design: .rounded).weight(.bold))
-                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .lineLimit(1)
                 Group {
                     if let time = tile.solved {
                         Label(GameView.clock(time), systemImage: "checkmark")

@@ -22,7 +22,7 @@ extension AppModel {
 
     /// Days with at least one daily solved, in a row up to today (or yesterday, while today is open).
     var dailyStreak: Int {
-        let days = Set(dailySolved.keys.compactMap(Self.day(ofID:)))
+        let days = Set(dailySolved.keys.compactMap { DailyKey($0)?.day })
         return DailySchedule.streak(solvedDays: days, today: today)
     }
 
@@ -67,23 +67,21 @@ extension AppModel {
         return try? JSONDecoder().decode(T.self, from: data)
     }
 
-    /// The day in a daily's id or slot ("d12-killer-hard", "daily-d12-killer-hard").
-    static func day(ofID id: String) -> Int? {
-        let s = id.hasPrefix("daily-") ? id.dropFirst(6) : Substring(id)
-        guard s.hasPrefix("d"), let dash = s.firstIndex(of: "-") else { return nil }
-        return Int(s[s.index(after: s.startIndex)..<dash])
+    /// Dailies in progress, today's or yesterday's (a game started late at night).
+    var dailiesInProgress: [DailyKey] {
+        (Array(games.keys) + Array(mathGames.keys)).compactMap { DailyKey($0) }
     }
 
     /// Unfinished dailies from before yesterday count as abandoned (yesterday's stays, for a late night).
     func dropOldDailies() {
         let today = self.today
         for (slot, session) in games where slot.hasPrefix("daily-") {
-            guard let day = Self.day(ofID: slot), day < today - 1 else { continue }
+            guard let day = DailyKey(slot)?.day, day < today - 1 else { continue }
             if !session.isComplete { record(session, won: false) }
             games[slot] = nil
         }
         for (slot, session) in mathGames where slot.hasPrefix("daily-") {
-            guard let day = Self.day(ofID: slot), day < today - 1 else { continue }
+            guard let day = DailyKey(slot)?.day, day < today - 1 else { continue }
             if !session.isComplete { recordMath(session, won: false) }
             mathGames[slot] = nil
         }

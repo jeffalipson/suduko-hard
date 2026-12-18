@@ -112,5 +112,10 @@ import SudokuCore
         #expect(k.slot == "daily-d4-killer-hard")
         #expect(k.file == "daily-killer-hard")
         #expect(!QueueKey.all.map(\.name).contains(k.slot))
+        #expect(DailyKey(k.slot) == k)
+        #expect(DailyKey(k.id) == k)
+        #expect(DailyKey(DailyKey(game: .mathdoku, tier: .fiendish, day: -3).slot)?.day == -3)
+        #expect(DailyKey("killer-hard") == nil)
+        #expect(DailyKey("daily-d4-killer-impossible") == nil)
     }
 }

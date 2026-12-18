@@ -62,6 +62,12 @@ final class IPadLayoutUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tier-nightmare"].isHittable)
         XCTAssertLessThanOrEqual(app.buttons["tier-nightmare"].frame.maxY, window.maxY)
         XCTAssertGreaterThan(app.buttons["tier-easy"].frame.minX, window.midX - 40)   // ladder is in the right column
+        XCTAssertTrue(app.buttons["daily-hard"].isHittable)
+        sleep(1)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "ipad-landscape-home"
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 
     func testPortraitHomeIsCappedAndCentred() throws {

@@ -17,6 +17,8 @@ final class DailyUITests: XCTestCase {
         let tile = app.buttons["daily-hard"]
         XCTAssertTrue(tile.waitForExistence(timeout: 5))
         XCTAssertTrue(tile.label.contains("in progress"), tile.label)
+        // It's also what Continue offers (a game left at midnight stays reachable there).
+        XCTAssertTrue(app.buttons["continueCard"].label.contains("Daily Killer Hard"), app.buttons["continueCard"].label)
         // The ladder's Hard game is separate: nothing in progress there.
         XCTAssertFalse(app.buttons["tier-hard"].label.contains("In progress"))
         let shot = XCTAttachment(screenshot: app.screenshot())

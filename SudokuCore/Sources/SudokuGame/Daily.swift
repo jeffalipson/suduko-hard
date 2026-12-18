@@ -22,6 +22,16 @@ public struct DailyKey: Hashable, Codable, Sendable, Identifiable {
         self.day = day
     }
 
+    /// Reads back an `id` or `slot`.
+    public init?(_ text: String) {
+        // "d12-killer-hard"; a day before the start reads "d-3-…", so take game and tier from the end.
+        let parts = (text.hasPrefix("daily-") ? String(text.dropFirst(6)) : text).split(separator: "-", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count >= 3, parts[0].hasPrefix("d"), let day = Int(parts.dropLast(2).joined(separator: "-").dropFirst()),
+              let game = DailyGame(rawValue: parts[parts.count - 2]),
+              let tier = Tier.allCases.first(where: { $0.name == parts[parts.count - 1] }) else { return nil }
+        self.init(game: game, tier: tier, day: day)
+    }
+
     public var id: String { "d\(day)-\(game.rawValue)-\(tier.name)" }
     /// Where its game in progress is saved: never the same as a ladder game's.
     public var slot: String { "daily-" + id }
