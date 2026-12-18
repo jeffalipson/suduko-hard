@@ -77,14 +77,19 @@ public enum HintEngine {
         }
         guard let bare = bareCell(of: step) else {
             // As a person would: of the steps this easy, take one that gives a digit to place.
-            for s in (step.placements.isEmpty ? alternatives(to: step, on: board, solver: solver) : []) where bareCell(of: s) == nil {
+            let options = (step.placements.isEmpty ? alternatives(to: step, on: board, solver: solver) : []).filter { bareCell(of: $0) == nil }
+            for s in options {
                 if let next = unlocked(by: s, on: board, solution: session.puzzle.solution) { return .step(s, then: next) }
             }
-            if !visibleEffect(step),
+            // None gives a digit at once: skip tidying the next digit doesn't need, else take the step
+            // that reaches a digit soonest.
+            let toward = step.placements.isEmpty ? firstStepTowardDigit(on: board, solver: solver) : nil
+            let chosen = toward.flatMap { bareCell(of: $0) == nil ? $0 : nil } ?? soonestToDigit(options, on: board, solver: solver) ?? step
+            if !visibleEffect(chosen),
                let better = visibleStep(session, board: board, shown: shown, solver: solver, upTo: step.technique.tier, needsVisibleEffect: true) {
                 return .step(better)
             }
-            return .step(step)
+            return .step(chosen)
         }
 
         // The easiest step runs through cells the player hasn't pencilled. Before asking for more
@@ -120,6 +125,63 @@ public enum HintEngine {
             }
         }
         return out
+    }
+
+    /// The first step the next digit depends on. Runs the solver ahead (steps up to Expert only) to the
+    /// first placement, then works back from it: a step counts if it removes a candidate that a later
+    /// counted step, or the placement, looks at (its cells, its houses for its digits, the cages it
+    /// touches). Every technique up to Expert reports all the houses it reads (a fish its base and
+    /// cover sets, a kite its links); chains past that don't, so the run stops before them. Steps before that one are tidying a person would skip. Nil if the run is short anyway,
+    /// reaches no digit, or the first step already counts.
+    static func firstStepTowardDigit(on board: Board, solver: LogicalSolver, budget: Int = 30) -> Step? {
+        let capped = LogicalSolver(techniques: solver.techniques.filter { $0.id.tier <= .expert })
+        var b = board
+        var run: [Step] = []
+        var goal: Step?
+        for _ in 0..<budget {
+            guard let s = capped.nextStep(on: b) else { return nil }
+            if !s.placements.isEmpty { goal = s; break }
+            run.append(s)
+            b.apply(s)
+        }
+        guard let goal, run.count > 1 else { return nil }
+        var watched = Set<Int>()   // cell * 10 + digit
+        func watch(_ s: Step) {
+            var cells = Set(s.patternCells + s.placements.map(\.cell))
+            for cage in board.cages where cage.cells.contains(where: cells.contains) { cells.formUnion(cage.cells) }
+            for c in cells { for d in 1...9 { watched.insert(c * 10 + d) } }
+            for p in s.patternCandidates { watched.insert(p.cell * 10 + p.digit) }
+            let digits = s.digits.isEmpty ? Array(1...9) : s.digits
+            for c in s.regions.flatMap(\.cells) { for d in digits { watched.insert(c * 10 + d) } }
+        }
+        watch(goal)
+        var first: Int?
+        for i in run.indices.reversed() where run[i].eliminations.contains(where: { watched.contains($0.cell * 10 + $0.digit) }) {
+            first = i
+            watch(run[i])
+        }
+        guard let first, first > 0 else { return nil }
+        return run[first]
+    }
+
+    /// Of `options` (easiest first), the one after which a digit can be placed in the fewest further
+    /// steps no harder than it; ties go to the easier. Nil when none reaches a digit within a few steps.
+    static func soonestToDigit(_ options: [Step], on board: Board, solver: LogicalSolver, depth: Int = 4) -> Step? {
+        guard options.count > 1, let tier = options.map(\.technique.tier).max() else { return nil }
+        // Only steps this easy: past them the solver would try chains, slowly, to answer a question about easy steps.
+        let easy = LogicalSolver(techniques: solver.techniques.filter { $0.id.tier <= tier })
+        var best: (step: Step, steps: Int)?
+        for option in options.prefix(24) {
+            var b = board
+            b.apply(option)
+            for n in 1...((best?.steps ?? depth + 1) - 1) {
+                guard let next = easy.nextStep(on: b) else { break }
+                if !next.placements.isEmpty { best = (option, n); break }
+                b.apply(next)
+            }
+            if best?.steps == 1 { break }
+        }
+        return best?.step
     }
 
     /// The single that `step` makes available straight away, if any (checked against the answer).

@@ -37,12 +37,15 @@ public enum MathdokuHintEngine {
         }
         guard let bare = bareCell(of: step) else {
             // As a person would: of the steps this easy, take one that gives a digit to place.
-            if step.placements.isEmpty {
-                for s in alternatives(to: step, on: board) where bareCell(of: s) == nil {
-                    if let next = unlocked(by: s, on: board, solution: solution) { return .step(s, then: next) }
-                }
+            guard step.placements.isEmpty else { return .step(step) }
+            let options = alternatives(to: step, on: board).filter { bareCell(of: $0) == nil }
+            for s in options {
+                if let next = unlocked(by: s, on: board, solution: solution) { return .step(s, then: next) }
             }
-            return .step(step)
+            // None gives a digit at once: skip tidying the next digit doesn't need, else take the step
+            // that reaches a digit soonest.
+            if let toward = firstStepTowardDigit(on: board), bareCell(of: toward) == nil { return .step(toward) }
+            return .step(soonestToDigit(options, on: board) ?? step)
         }
         // The easiest step runs through cells the player hasn't pencilled: look for one of the same
         // difficulty in the part they have pencilled before asking for marks.
@@ -68,6 +71,66 @@ public enum MathdokuHintEngine {
             }
         }
         return out
+    }
+
+    /// The first step the next digit depends on: runs the solver ahead (below Contradiction) to the first
+    /// placement, then works back from it. A step counts if it removes a candidate that a later counted
+    /// step, or the placement, looks at: its cells, the cages they're in, and its rows, columns and
+    /// cages for its digits. Steps before that one are tidying a person would skip. Nil if the run is
+    /// short anyway, reaches no digit, or the first step already counts.
+    static func firstStepTowardDigit(on board: MathdokuBoard, budget: Int = 30) -> MathStep? {
+        var b = board
+        var run: [MathStep] = []
+        var goal: MathStep?
+        for _ in 0..<budget {
+            guard let s = MathdokuSolver.nextStep(on: b, maxLevel: 3) else { return nil }
+            if !s.placements.isEmpty { goal = s; break }
+            run.append(s)
+            b.apply(s)
+        }
+        guard let goal, run.count > 1 else { return nil }
+        let n = board.n
+        func cells(of region: MathRegion) -> [Int] {
+            switch region {
+            case .row(let r): (0..<n).map { r * n + $0 }
+            case .column(let c): (0..<n).map { $0 * n + c }
+            case .cage(let i): board.cages[i].cells
+            }
+        }
+        var watched = Set<Int>()   // cell * 16 + digit
+        func watch(_ s: MathStep) {
+            var own = Set(s.cells + s.placements.map(\.cell))
+            for cage in board.cages where cage.cells.contains(where: own.contains) { own.formUnion(cage.cells) }
+            for c in own { for d in 1...n { watched.insert(c * 16 + d) } }
+            let digits = s.digits.isEmpty ? Array(1...n) : s.digits
+            for c in s.regions.flatMap(cells(of:)) { for d in digits { watched.insert(c * 16 + d) } }
+        }
+        watch(goal)
+        var first: Int?
+        for i in run.indices.reversed() where run[i].eliminations.contains(where: { watched.contains($0.cell * 16 + $0.digit) }) {
+            first = i
+            watch(run[i])
+        }
+        guard let first, first > 0 else { return nil }
+        return run[first]
+    }
+
+    /// Of `options` (easiest first), the one after which a digit can be placed in the fewest further
+    /// steps no harder than it; ties go to the easier. Nil when none reaches a digit within a few steps.
+    static func soonestToDigit(_ options: [MathStep], on board: MathdokuBoard, depth: Int = 4) -> MathStep? {
+        guard options.count > 1, let level = options.map(\.technique.level).max() else { return nil }
+        var best: (step: MathStep, steps: Int)?
+        for option in options.prefix(24) {
+            var b = board
+            b.apply(option)
+            for n in 1...((best?.steps ?? depth + 1) - 1) {
+                guard let next = MathdokuSolver.nextStep(on: b, maxLevel: level) else { break }
+                if !next.placements.isEmpty { best = (option, n); break }
+                b.apply(next)
+            }
+            if best?.steps == 1 { break }
+        }
+        return best?.step
     }
 
     /// The single `step` makes available straight away, if any (checked against the answer).

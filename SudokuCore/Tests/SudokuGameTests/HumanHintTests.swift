@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import SudokuCore
 @testable import SudokuGame
@@ -210,5 +211,92 @@ import SudokuCore
             }
         }
         Issue.record("did not finish")
+    }
+}
+
+/// When no step gives a digit at once, hints skip tidying the next digit doesn't need.
+@Suite struct HintsTowardADigitTests {
+    let lib = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("App/Library")
+
+    func load<T: Decodable>(_ name: String, _ count: Int = 3) throws -> [T] {
+        Array(try JSONDecoder().decode([T].self, from: Data(contentsOf: lib.appendingPathComponent("\(name).json"))).prefix(count))
+    }
+
+    /// Following hints with Auto Pencil on: every skip is a real step on the board the player sees
+    /// (its eliminations are there to make, and true), no harder than Expert, and the puzzle still
+    /// gets solved.
+    @Test(arguments: [Tier.medium, .hard, .expert])
+    func killerSkipsAreRealStepsAndStillSolve(tier: Tier) throws {
+        var skips = 0
+        for puzzle: Puzzle in try load("killer-\(tier.name)") {
+            var g = GameSession(puzzle: puzzle)
+            g.setAutoCandidates(true)
+            for _ in 0..<400 {
+                let board = HintEngine.playerBoard(g)
+                let solver = HintEngine.solver(for: .killer)
+                if let toward = HintEngine.firstStepTowardDigit(on: board, solver: solver) {
+                    skips += 1
+                    #expect(toward != solver.nextStep(on: board))
+                    #expect(toward.technique.tier <= .expert)
+                    #expect(!toward.eliminations.isEmpty)
+                    #expect(toward.eliminations.allSatisfy { board.candidates[$0.cell].contains($0.digit) && puzzle.solution[$0.cell] != $0.digit })
+                }
+                guard case .step(let s, _) = HintEngine.diagnose(g) else { break }
+                g.showMe(s)
+            }
+            #expect(g.isComplete, "\(puzzle.id)")
+        }
+        #expect(skips > 0)
+    }
+
+    @Test(arguments: [Tier.medium, .hard, .fiendish])
+    func mathdokuSkipsAreRealStepsAndStillSolve(tier: Tier) throws {
+        var skips = 0
+        for puzzle: MathdokuPuzzle in try load("mathdoku-\(tier.name)") {
+            var g = MathdokuSession(puzzle: puzzle)
+            g.setAutoCandidates(true)
+            for _ in 0..<400 {
+                let board = MathdokuHintEngine.playerBoard(g)
+                if let toward = MathdokuHintEngine.firstStepTowardDigit(on: board) {
+                    skips += 1
+                    #expect(toward != MathdokuSolver.nextStep(on: board))
+                    #expect(toward.technique.level <= 3)
+                    #expect(!toward.eliminations.isEmpty)
+                    #expect(toward.eliminations.allSatisfy { board.candidates[$0.cell].contains($0.digit) && puzzle.solution[$0.cell] != $0.digit })
+                }
+                guard case .step(let s, _) = MathdokuHintEngine.diagnose(g) else { break }
+                g.showMe(s)
+            }
+            #expect(g.isComplete, "\(puzzle.id)")
+        }
+        #expect(skips > 0)
+    }
+
+    /// The step a skip lands on reads only candidates the skipped steps leave alone, so it's there to
+    /// be found on the player's board exactly as described.
+    @Test func aSkipLandsOnAStepTheTidyingDoesNotChange() throws {
+        var checked = 0
+        for puzzle: Puzzle in try load("killer-hard", 4) {
+            var g = GameSession(puzzle: puzzle)
+            g.setAutoCandidates(true)
+            for _ in 0..<400 {
+                let board = HintEngine.playerBoard(g)
+                let solver = HintEngine.solver(for: .killer)
+                if let toward = HintEngine.firstStepTowardDigit(on: board, solver: solver) {
+                    // Replay the solver to the chosen step: everything it reads must match the board now.
+                    var b = board
+                    while let s = solver.nextStep(on: b), s != toward, s.placements.isEmpty { b.apply(s) }
+                    for c in toward.patternCells { #expect(b.candidates[c] == board.candidates[c]) }
+                    for r in toward.regions { for c in r.cells { for d in toward.digits {
+                        #expect(b.candidates[c].contains(d) == board.candidates[c].contains(d))
+                    } } }
+                    checked += 1
+                }
+                guard case .step(let s, _) = HintEngine.diagnose(g) else { break }
+                g.showMe(s)
+            }
+        }
+        #expect(checked > 10)
     }
 }
