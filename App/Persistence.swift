@@ -11,17 +11,20 @@ struct SavedState: Codable {
     /// Mathdoku games in progress and ready puzzles, keyed by tier name.
     var mathGames: [String: MathdokuSession] = [:]
     var mathQueues: [String: [MathdokuPuzzle]] = [:]
+    /// Solved daily puzzles: `DailyKey.id` to solve time in seconds.
+    var dailySolved: [String: Double] = [:]
 
     init(settings: GameSettings = GameSettings(), queues: PuzzleQueues = PuzzleQueues(), games: [String: GameSession] = [:],
-         mathGames: [String: MathdokuSession] = [:], mathQueues: [String: [MathdokuPuzzle]] = [:]) {
+         mathGames: [String: MathdokuSession] = [:], mathQueues: [String: [MathdokuPuzzle]] = [:], dailySolved: [String: Double] = [:]) {
         self.settings = settings
         self.queues = queues
         self.games = games
         self.mathGames = mathGames
         self.mathQueues = mathQueues
+        self.dailySolved = dailySolved
     }
 
-    private enum CodingKeys: String, CodingKey { case version, settings, queues, games, mathGames, mathQueues }
+    private enum CodingKeys: String, CodingKey { case version, settings, queues, games, mathGames, mathQueues, dailySolved }
 
     /// Each section decodes on its own (and each game separately), so one bad part never loses the rest.
     init(from decoder: any Decoder) throws {
@@ -34,6 +37,7 @@ struct SavedState: Codable {
         let math = (try? c.decode([String: Lenient<MathdokuSession>].self, forKey: .mathGames)) ?? [:]
         mathGames = math.compactMapValues(\.value)
         mathQueues = (try? c.decode([String: [MathdokuPuzzle]].self, forKey: .mathQueues)) ?? [:]
+        dailySolved = (try? c.decode([String: Double].self, forKey: .dailySolved)) ?? [:]
     }
 }
 
