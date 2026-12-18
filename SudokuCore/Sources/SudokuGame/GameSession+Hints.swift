@@ -6,7 +6,8 @@ extension GameSession {
         log.hints[level, default: 0] += 1
     }
 
-    /// Applies a hint's step to the board (undoable). Logged as a reveal.
+    /// Applies a hint's step to the board (undoable). Logged as a reveal when it places a digit; a step
+    /// that only pencils in what's left (the hint's "Pencil in" button) is just a hint.
     public mutating func showMe(_ step: Step) {
         record()
         let board = HintEngine.playerBoard(self)
@@ -30,7 +31,14 @@ extension GameSession {
         // leave the board consistent for the next hint.
         for cd in step.placements { removeNote(cd.digit, around: cd.cell) }
         log.hints["showMe", default: 0] += 1
-        log.reveals += 1
+        if !step.placements.isEmpty { log.reveals += 1 }
+    }
+
+    /// The hint's step only narrows cells the player hasn't pencilled and unlocks no digit: nothing on
+    /// the board shows its result, so the hint offers to pencil those cells in.
+    public func offersPencil(_ d: HintDiagnosis) -> Bool {
+        guard !autoCandidateMode, case .step(let s, let then) = d, then == nil, s.placements.isEmpty else { return false }
+        return s.eliminations.contains { entries[$0.cell] == 0 && notes[$0.cell].isEmpty }
     }
 }
 
