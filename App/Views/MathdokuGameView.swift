@@ -5,6 +5,9 @@ import SudokuGame
 /// A Mathdoku game: the same screen, controls, hints and keyboard as `GameView`, on an n×n cage grid.
 struct MathdokuGameView: View {
     let tier: Tier
+    /// Set for a daily puzzle: saved in its own slot, and solving it marks the day.
+    var daily: DailyKey? = nil
+    private var slot: String { daily?.slot ?? tier.name }
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
@@ -35,7 +38,7 @@ struct MathdokuGameView: View {
             if let binding = Binding($session) { content(binding) } else { ProgressView() }
         }
         .onAppear {
-            guard var s = model.resumableMath(tier) else { return }
+            guard var s = model.resumableMath(slot: slot) else { return }
             s.setPaused(false)
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-auto") { s.setAutoCandidates(true) }
@@ -55,9 +58,9 @@ struct MathdokuGameView: View {
             s.tick(1)
             session = s
         }
-        .onDisappear { if let s = session, !s.isComplete { model.updateMath(s, for: tier) } }
+        .onDisappear { if let s = session, !s.isComplete { model.updateMath(s, slot: slot) } }
         .onChange(of: phase) { _, new in
-            if new != .active, var s = session, !s.isComplete { s.setPaused(true); session = s; model.updateMath(s, for: tier) }
+            if new != .active, var s = session, !s.isComplete { s.setPaused(true); session = s; model.updateMath(s, slot: slot) }
         }
     }
 
@@ -98,7 +101,7 @@ struct MathdokuGameView: View {
         .onChange(of: showLesson) { _, open in if !open { boardFocused = true } }
         .onKeyPress(phases: .down) { press in handleKey(press, s) }
         .regularWidthTypeBoost(regular)
-        .navigationTitle("Mathdoku · \(tier.name.capitalized)")
+        .navigationTitle("\(daily == nil ? "" : "Daily · ")Mathdoku · \(tier.name.capitalized)")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbar {
@@ -112,7 +115,7 @@ struct MathdokuGameView: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button(s.wrappedValue.isPaused ? "Resume" : "Pause", systemImage: s.wrappedValue.isPaused ? "play.fill" : "pause.fill") {
                     s.wrappedValue.setPaused(!s.wrappedValue.isPaused)
-                    model.updateMath(s.wrappedValue, for: tier)
+                    model.updateMath(s.wrappedValue, slot: slot)
                 }
                 .accessibilityIdentifier("pauseButton")
                 Menu {
@@ -159,7 +162,7 @@ struct MathdokuGameView: View {
             if s.wrappedValue.isPaused {
                 Button {
                     s.wrappedValue.setPaused(false)
-                    model.updateMath(s.wrappedValue, for: tier)
+                    model.updateMath(s.wrappedValue, slot: slot)
                 } label: {
                     Label("Resume", systemImage: "play.fill").font(.title2)
                 }
@@ -256,7 +259,7 @@ struct MathdokuGameView: View {
         hintLevel += 1
         if case .mistake(let cell, _) = diagnosis, hintLevel >= nudgeLevels {
             s.wrappedValue.pointOutMistake(cell)
-            model.updateMath(s.wrappedValue, for: tier)
+            model.updateMath(s.wrappedValue, slot: slot)
         } else if hintLevel <= nudgeLevels {
             logHint("nudge\(hintLevel)", s, counting: "nudge")
         } else {
@@ -267,17 +270,17 @@ struct MathdokuGameView: View {
     private func logHint(_ level: String, _ s: Binding<MathdokuSession>, counting stat: String? = nil) {
         guard loggedLevels.insert(level).inserted else { return }
         s.wrappedValue.useHint(stat ?? level)
-        model.updateMath(s.wrappedValue, for: tier)
+        model.updateMath(s.wrappedValue, slot: slot)
     }
 
     private func changed(_ s: MathdokuSession) {
         if hintLevel > 0 && !showLesson { diagnosis = nil; hintLevel = 0 }
         if s.isComplete {
-            model.finishMath(s, for: tier)
+            model.finishMath(s, slot: slot, daily: daily)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             showCompletion = true
         } else {
-            model.updateMath(s, for: tier)
+            model.updateMath(s, slot: slot)
             if let cell = s.selected, model.settings.mistakeHighlighting, s.isWrong(cell) {
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
             }

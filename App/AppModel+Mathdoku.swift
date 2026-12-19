@@ -18,6 +18,7 @@ extension AppModel {
     }
 
     func resumableMath(_ tier: Tier) -> MathdokuSession? { mathGames[tier.name] }
+    func resumableMath(slot: String) -> MathdokuSession? { mathGames[slot] }
 
     /// Starts a fresh Mathdoku, abandoning any unfinished one for this tier. Takes a queued puzzle,
     /// or a library one in a random orientation.
@@ -36,19 +37,24 @@ extension AppModel {
         return session
     }
 
-    func updateMath(_ session: MathdokuSession, for tier: Tier) {
+    func updateMath(_ session: MathdokuSession, for tier: Tier) { updateMath(session, slot: tier.name) }
+
+    func updateMath(_ session: MathdokuSession, slot: String) {
         guard !session.isComplete else { return }
-        mathGames[tier.name] = session
+        mathGames[slot] = session
         save()
     }
 
-    func finishMath(_ session: MathdokuSession, for tier: Tier) {
+    func finishMath(_ session: MathdokuSession, for tier: Tier) { finishMath(session, slot: tier.name) }
+
+    func finishMath(_ session: MathdokuSession, slot: String, daily: DailyKey? = nil) {
         recordMath(session, won: true)
-        mathGames[tier.name] = nil
+        mathGames[slot] = nil
+        if let daily { dailySolved[daily.id] = session.elapsed }
         save()
     }
 
-    private func recordMath(_ session: MathdokuSession, won: Bool) {
+    func recordMath(_ session: MathdokuSession, won: Bool) {
         container.mainContext.insert(GameRecord(mathdoku: session, won: won, endDate: .now))
         try? container.mainContext.save()
     }

@@ -13,13 +13,17 @@ final class AppModel {
 
     var settings: GameSettings { didSet { save() } }
     private(set) var queues: PuzzleQueues
-    private(set) var games: [String: GameSession]
+    var games: [String: GameSession]
     let library: PuzzleLibrary
     /// Mathdoku: games in progress and ready puzzles by tier name, and the bundled library.
     var mathGames: [String: MathdokuSession]
     var mathQueues: [String: [MathdokuPuzzle]]
     let mathLibrary: [Tier: [MathdokuPuzzle]]
     var mathRefilling = false
+    /// Solved daily puzzles (`DailyKey.id` to seconds), and the bundled daily lists, loaded when first needed.
+    var dailySolved: [String: Double]
+    @ObservationIgnored var dailyPuzzles: [String: [Puzzle]] = [:]
+    @ObservationIgnored var dailyMath: [String: [MathdokuPuzzle]] = [:]
     let container: ModelContainer = AppModel.makeContainer()
 
     /// UI tests run with `-uitest`: an in-memory stats store and a scratch state file.
@@ -65,12 +69,14 @@ final class AppModel {
         mathGames = state.mathGames
         mathQueues = state.mathQueues
         mathLibrary = AppModel.loadMathLibrary()
+        dailySolved = state.dailySolved
         // Killer puzzles reshuffled by an older version could have cages split into pieces.
         let broken: (Puzzle) -> Bool = { $0.cages.contains { !$0.isConnected } }
         queues.purge(where: broken)
         games = games.filter { !broken($0.value.puzzle) }
         // Nothing should wait: give empty queues one library puzzle; generation fills the rest.
         queues.ensureNotEmpty(library: library, using: &rng)
+        dropOldDailies()
         save()
         AppModel.shared = self
         // The handler runs on the main queue, matching the closure's main-actor isolation.
@@ -100,6 +106,8 @@ final class AppModel {
     }
 
     func resumable(_ key: QueueKey) -> GameSession? { games[key.name] }
+    /// A game in progress by save slot: a ladder key's name or a daily's slot.
+    func resumable(slot: String) -> GameSession? { games[slot] }
 
     /// Starts a fresh game, abandoning any unfinished one for this key.
     func startNew(_ key: QueueKey) -> GameSession? {
@@ -115,20 +123,25 @@ final class AppModel {
     }
 
     /// Saves an in-progress game. Finished games are never written back.
-    func update(_ session: GameSession, for key: QueueKey) {
+    func update(_ session: GameSession, for key: QueueKey) { update(session, slot: key.name) }
+
+    func update(_ session: GameSession, slot: String) {
         guard !session.isComplete else { return }
-        games[key.name] = session
+        games[slot] = session
         save()
     }
 
-    func finish(_ session: GameSession, for key: QueueKey) {
+    func finish(_ session: GameSession, for key: QueueKey) { finish(session, slot: key.name) }
+
+    func finish(_ session: GameSession, slot: String, daily: DailyKey? = nil) {
         record(session, won: true)
-        games[key.name] = nil
+        games[slot] = nil
+        if let daily { dailySolved[daily.id] = session.elapsed }
         save()
     }
 
     /// Stores a finished or abandoned game for stats.
-    private func record(_ session: GameSession, won: Bool) {
+    func record(_ session: GameSession, won: Bool) {
         container.mainContext.insert(GameRecord(GameRecordData(session: session, won: won, endDate: .now)))
         try? container.mainContext.save()
     }
