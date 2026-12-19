@@ -12,7 +12,8 @@ struct StackedGameLayout<Board: View, Controls: View, Hint: View>: View {
 
     @State private var controlsFrame: CGRect = .zero
     @State private var hintHeight: CGFloat = 0
-    private static var space: String { "stackedGame" }
+    @State private var toolsTop: CGFloat = .infinity
+    private static var space: String { ToolsTopKey.space }
 
     var body: some View {
         VStack(spacing: 16) {
@@ -25,6 +26,7 @@ struct StackedGameLayout<Board: View, Controls: View, Hint: View>: View {
         }
         .frame(maxWidth: .infinity)
         .coordinateSpace(.named(Self.space))
+        .onPreferenceChange(ToolsTopKey.self) { toolsTop = $0 }
         .overlay(alignment: .top) {
             GeometryReader { geo in
                 // The overlay reaches into the bottom safe area: only the hint's padded edge sits behind
@@ -36,9 +38,18 @@ struct StackedGameLayout<Board: View, Controls: View, Hint: View>: View {
                     .frame(maxWidth: regular ? 560 : .infinity)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { hintHeight = $0 }
                     .frame(maxWidth: .infinity)
-                    .offset(y: fitsBelow ? below : controlsFrame.minY)
+                    // Over the keypad, but never down onto the tools row (it moves up if it must).
+                    .offset(y: fitsBelow ? below : min(controlsFrame.minY, toolsTop - 6 - hintHeight))
             }
             .ignoresSafeArea(.container, edges: .bottom)
         }
     }
+}
+
+/// Where the controls' tools row starts, in the stacked layout's coordinates.
+struct ToolsTopKey: PreferenceKey {
+    /// The stacked layout's coordinate space.
+    static let space = "stackedGame"
+    static let defaultValue: CGFloat = .infinity
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = min(value, nextValue()) }
 }

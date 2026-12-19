@@ -22,7 +22,7 @@ import SudokuGame
                     g.selected = c
                     for d in board.candidates[c].digits { g.input(d, settings: GameSettings()) }
                 }
-            case .step(let step):
+            case .step(let step, _):
                 last = nil
                 g.showMe(step)
             case .solved:

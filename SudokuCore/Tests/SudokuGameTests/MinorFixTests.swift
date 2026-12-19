@@ -7,7 +7,7 @@ import SudokuGame
     @Test func showMePlacementsClearPeerNotes() {
         var g = GameSession(puzzle: classicPuzzle())
         g.fillAllCandidates()
-        guard case .step(let step) = HintEngine.diagnose(g), let p = step.placements.first else {
+        guard case .step(let step, _) = HintEngine.diagnose(g), let p = step.placements.first else {
             Issue.record("expected a placing step"); return
         }
         g.showMe(step)
