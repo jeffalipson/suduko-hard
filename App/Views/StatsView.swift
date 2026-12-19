@@ -7,6 +7,7 @@ import SudokuGame
 struct StatsView: View {
     @Query(sort: \GameRecord.endDate) private var stored: [GameRecord]
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppModel.self) private var model
     @State private var picked: HomeMode = .classic
     /// Mathdoku records are read with a stand-in Mode so the shared calculators work on them.
     private var mode: Mode { picked == .killer ? .killer : .classic }
@@ -23,6 +24,14 @@ struct StatsView: View {
                 }
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
+
+                Section("Daily") {
+                    stat("Streak · Best", "\(model.dailyStreak) · \(model.bestDailyStreak) days")
+                    NavigationLink("Calendar and past days") {
+                        DailyCalendarView(game: picked == .killer ? .killer : picked == .mathdoku ? .mathdoku : .classic)
+                    }
+                    .accessibilityIdentifier("statsDailyCalendar")
+                }
 
                 Section("By difficulty") {
                     ForEach(Tier.allCases, id: \.self) { tier in tierRow(tier, records) }

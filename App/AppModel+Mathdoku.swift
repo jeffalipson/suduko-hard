@@ -50,7 +50,7 @@ extension AppModel {
     func finishMath(_ session: MathdokuSession, slot: String, daily: DailyKey? = nil) {
         recordMath(session, won: true)
         mathGames[slot] = nil
-        if let daily { dailySolved[daily.id] = session.elapsed }
+        if let daily { markSolved(daily, in: session.elapsed) }
         save()
     }
 

@@ -112,7 +112,7 @@ struct GameView: View {
         .onChange(of: showCageHelper) { _, open in if !open { boardFocused = true } }
         .onKeyPress(phases: .down) { press in handleKey(press, s) }
         .regularWidthTypeBoost(regular)
-        .navigationTitle("\(daily == nil ? "" : "Daily · ")\(key.mode.rawValue.capitalized) · \(key.tier.name.capitalized)")
+        .navigationTitle("\(daily.map { "\($0.kind) · " } ?? "")\(key.mode.rawValue.capitalized) · \(key.tier.name.capitalized)")
         .navigationBarTitleDisplayMode(.inline)
         // Only the back arrow leaves the game: an edge swipe is too easy to trigger from the left column.
         .navigationBarBackButtonHidden(true)

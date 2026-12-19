@@ -22,6 +22,8 @@ final class AppModel {
     var mathRefilling = false
     /// Solved daily puzzles (`DailyKey.id` to seconds), and the bundled daily lists, loaded when first needed.
     var dailySolved: [String: Double]
+    /// The day each daily was solved on (`DailyKey.id` to day number).
+    var dailySolvedOn: [String: Int]
     @ObservationIgnored var dailyPuzzles: [String: [Puzzle]] = [:]
     @ObservationIgnored var dailyMath: [String: [MathdokuPuzzle]] = [:]
     let container: ModelContainer = AppModel.makeContainer()
@@ -70,6 +72,7 @@ final class AppModel {
         mathQueues = state.mathQueues
         mathLibrary = AppModel.loadMathLibrary()
         dailySolved = state.dailySolved
+        dailySolvedOn = state.dailySolvedOn
         // Killer puzzles reshuffled by an older version could have cages split into pieces.
         let broken: (Puzzle) -> Bool = { $0.cages.contains { !$0.isConnected } }
         queues.purge(where: broken)
@@ -136,7 +139,7 @@ final class AppModel {
     func finish(_ session: GameSession, slot: String, daily: DailyKey? = nil) {
         record(session, won: true)
         games[slot] = nil
-        if let daily { dailySolved[daily.id] = session.elapsed }
+        if let daily { markSolved(daily, in: session.elapsed) }
         save()
     }
 
@@ -148,7 +151,7 @@ final class AppModel {
 
     func save() {
         Persistence.save(SavedState(settings: settings, queues: queues, games: games, mathGames: mathGames, mathQueues: mathQueues,
-                                    dailySolved: dailySolved))
+                                    dailySolved: dailySolved, dailySolvedOn: dailySolvedOn))
     }
 
     /// Tops queues up with freshly generated puzzles (falling back to the library), generating off

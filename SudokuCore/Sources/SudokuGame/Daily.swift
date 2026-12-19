@@ -11,6 +11,7 @@ public enum DailyGame: String, CaseIterable, Codable, Sendable {
 }
 
 /// One day's puzzle for one game and difficulty. `day` counts days since `DailySchedule.start`.
+/// A weekly puzzle is keyed by its week's Monday, at the weekly tier.
 public struct DailyKey: Hashable, Codable, Sendable, Identifiable {
     public let game: DailyGame
     public let tier: Tier
@@ -32,17 +33,32 @@ public struct DailyKey: Hashable, Codable, Sendable, Identifiable {
         self.init(game: game, tier: tier, day: day)
     }
 
+    /// The weekly puzzle for the week holding `day`.
+    public static func weekly(_ game: DailyGame, day: Int) -> DailyKey {
+        DailyKey(game: game, tier: DailySchedule.weeklyTier, day: DailySchedule.firstDay(ofWeek: DailySchedule.week(of: day)))
+    }
+
     public var id: String { "d\(day)-\(game.rawValue)-\(tier.name)" }
     /// Where its game in progress is saved: never the same as a ladder game's.
     public var slot: String { "daily-" + id }
-    /// The bundled file it comes from, e.g. "daily-killer-hard".
-    public var file: String { "daily-\(game.rawValue)-\(tier.name)" }
+    /// "Daily" or "Weekly", for titles.
+    public var kind: String { isWeekly ? "Weekly" : "Daily" }
+    /// A week's puzzle rather than a day's.
+    public var isWeekly: Bool { tier == DailySchedule.weeklyTier }
+    /// The bundled file it comes from, e.g. "daily-killer-hard" or "weekly-killer-nightmare".
+    public var file: String { "\(isWeekly ? "weekly" : "daily")-\(game.rawValue)-\(tier.name)" }
+    /// Its place in that file's list: the day, or for a weekly the week.
+    public var index: Int { isWeekly ? DailySchedule.week(of: day) : day }
+    /// The last day it can be played on time: its own day, or a weekly's Sunday.
+    public var lastDay: Int { isWeekly ? day + 6 : day }
 }
 
 /// Which bundled puzzle is today's. Everything is local: the date comes from the phone's calendar,
 /// so everyone on the same date gets the same puzzle, with no network.
 public enum DailySchedule {
     public static let tiers: [Tier] = [.easy, .hard, .fiendish]
+    /// One puzzle a week at the top tier.
+    public static let weeklyTier: Tier = .nightmare
     /// Day 0 of the bundled lists.
     public static let start = DateComponents(calendar: Calendar(identifier: .gregorian), year: 2026, month: 12, day: 15)
 
@@ -57,6 +73,15 @@ public enum DailySchedule {
         let first = calendar.date(from: DateComponents(year: start.year, month: start.month, day: start.day))!
         return calendar.date(byAdding: .day, value: day, to: first)!
     }
+
+    /// Weeks start on Monday; week 0 starts Monday 14 December 2026, the day before `start`.
+    public static func week(of day: Int) -> Int {
+        let shifted = day + 1
+        return shifted >= 0 ? shifted / 7 : -((6 - shifted) / 7)
+    }
+
+    /// The Monday of a week, as a day number.
+    public static func firstDay(ofWeek week: Int) -> Int { week * 7 - 1 }
 
     /// Where a day falls in a list of `count` puzzles, and how many times the list has wrapped.
     /// Past the end (or before the start) the list repeats, each time in a new orientation.
@@ -82,6 +107,27 @@ public enum DailySchedule {
         let (index, cycle) = position(day: day, count: list.count)
         // Orientations 1…7, never 0, for every wrap.
         return cycle == 0 ? list[index] : list[index].transformed(1 + ((cycle % 7) + 7) % 7)
+    }
+
+    /// Days with a daily solved on time: on its own day, or the next (a late night). Weekly puzzles
+    /// and catch-up from the calendar don't count. `solvedOn` is the day each was solved, where known.
+    public static func streakDays(solved: [String: Double], solvedOn: [String: Int]) -> Set<Int> {
+        Set(solved.keys.compactMap { id -> Int? in
+            guard let key = DailyKey(id), !key.isWeekly else { return nil }
+            if let on = solvedOn[id], on > key.day + 1 { return nil }
+            return key.day
+        })
+    }
+
+    /// The longest run of days in a row.
+    public static func bestStreak(solvedDays: Set<Int>) -> Int {
+        var best = 0
+        for day in solvedDays where !solvedDays.contains(day - 1) {
+            var n = 1
+            while solvedDays.contains(day + n) { n += 1 }
+            best = max(best, n)
+        }
+        return best
     }
 
     /// Days in a row with at least one daily solved, ending today, or yesterday while today is still open.

@@ -21,6 +21,7 @@ struct HomeView: View {
     @State private var playing: QueueKey?
     @State private var playingMath: Tier?
     @State private var playingDaily: DailyKey?
+    @State private var showCalendar = false
     @State private var confirmNewMath: Tier?
     @State private var showSettings = false
     @State private var showStats = false
@@ -94,6 +95,7 @@ struct HomeView: View {
             }
             .navigationDestination(item: $playing) { key in GameView(key: key) }
             .navigationDestination(item: $playingMath) { tier in MathdokuGameView(tier: tier) }
+            .navigationDestination(isPresented: $showCalendar) { DailyCalendarView(game: dailyGame) }
             .navigationDestination(item: $playingDaily) { key in
                 if let mode = key.game.mode {
                     GameView(key: QueueKey(mode: mode, tier: key.tier), daily: key)
@@ -147,10 +149,10 @@ struct HomeView: View {
     }
 
     private func dailyCard(scale: CGFloat) -> some View {
-        DailyCard(day: model.today, streak: model.dailyStreak, scale: scale,
-                  tiles: model.dailyKeys(dailyGame).map { key in
-                      DailyCard.Tile(key: key, solved: model.solveTime(key), inProgress: model.dailyElapsed(key))
-                  }) { key in
+        let tile = { (key: DailyKey) in DailyCard.Tile(key: key, solved: model.solveTime(key), inProgress: model.dailyElapsed(key)) }
+        return DailyCard(day: model.today, streak: model.dailyStreak, scale: scale,
+                         tiles: model.dailyKeys(dailyGame).map(tile), weekly: tile(model.weeklyKey(dailyGame)),
+                         onCalendar: { showCalendar = true }) { key in
             if model.prepareDaily(key) { playingDaily = key } else if !model.isSolved(key) { generationFailed = true }
         }
     }
@@ -230,13 +232,13 @@ struct HomeView: View {
     @ViewBuilder private func continueCard(_ target: ResumeTarget, scale: CGFloat) -> some View {
         switch target {
         case .sudoku(let key, let game, let daily):
-            ContinueCard(title: "\(daily == nil ? "" : "Daily ")\(key.mode.rawValue.capitalized) \(key.tier.name.capitalized)", elapsed: game.elapsed,
+            ContinueCard(title: "\(daily.map { "\($0.kind) " } ?? "")\(key.mode.rawValue.capitalized) \(key.tier.name.capitalized)", elapsed: game.elapsed,
                          filled: game.filledPercent, scale: scale,
                          preview: AnyView(BoardView(session: game, settings: GameSettings()) { _ in })) {
                 if let daily { playingDaily = daily } else { playing = key }
             }
         case .math(let tier, let game, let daily):
-            ContinueCard(title: "\(daily == nil ? "" : "Daily ")Mathdoku \(tier.name.capitalized)", elapsed: game.elapsed, filled: game.filledPercent, scale: scale,
+            ContinueCard(title: "\(daily.map { "\($0.kind) " } ?? "")Mathdoku \(tier.name.capitalized)", elapsed: game.elapsed, filled: game.filledPercent, scale: scale,
                          preview: AnyView(MathdokuBoardView(session: game, settings: GameSettings()) { _ in })) {
                 if let daily { playingDaily = daily } else { playingMath = tier }
             }
@@ -258,6 +260,7 @@ struct HomeView: View {
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-stats") { showStats = true }
+        if args.contains("-dailyCalendar") { showCalendar = true }
         if let i = args.firstIndex(of: "-lesson"), i + 1 < args.count { debugLesson = TechniqueID(rawValue: args[i + 1]) }
         if let i = args.firstIndex(of: "-explain"), i + 1 < args.count { debugExplain = TechniqueID(rawValue: args[i + 1]) }
         if args.contains("-killer") { homeMode = .killer }
@@ -266,7 +269,7 @@ struct HomeView: View {
             let parts = args[i + 1].split(separator: "-").map(String.init)
             if parts.count == 2, let game = DailyGame(rawValue: parts[0]), let tier = Tier.allCases.first(where: { $0.name == parts[1] }) {
                 homeMode = game == .killer ? .killer : game == .mathdoku ? .mathdoku : .classic
-                let key = DailyKey(game: game, tier: tier, day: model.today)
+                let key = tier == DailySchedule.weeklyTier ? model.weeklyKey(game) : DailyKey(game: game, tier: tier, day: model.today)
                 if model.prepareDaily(key) { playingDaily = key }
             }
             return
@@ -440,13 +443,16 @@ private extension MathdokuSession {
 
 // MARK: - Daily
 
-/// Today's three puzzles for the selected game, with the streak.
+/// Today's three puzzles and this week's Nightmare for the selected game, with the streak and a
+/// way into the calendar of past days.
 private struct DailyCard: View {
     struct Tile { let key: DailyKey; let solved: Double?; let inProgress: Double? }
     let day: Int
     let streak: Int
     var scale: CGFloat = 1
     let tiles: [Tile]
+    let weekly: Tile
+    let onCalendar: () -> Void
     let onOpen: (DailyKey) -> Void
 
     var body: some View {
@@ -463,10 +469,18 @@ private struct DailyCard: View {
                         .accessibilityLabel("Streak: \(streak) day\(streak == 1 ? "" : "s") in a row")
                         .accessibilityIdentifier("dailyStreak")
                 }
+                Button(action: onCalendar) {
+                    Image(systemName: "calendar").font(.headline).foregroundStyle(HomePalette.ink)
+                        .frame(minWidth: 32, minHeight: 28)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Past days")
+                .accessibilityIdentifier("dailyCalendar")
             }
             HStack(spacing: 8) {
                 ForEach(tiles, id: \.key) { tile in tileButton(tile) }
             }
+            weeklyButton(weekly)
         }
         .padding(14 * scale)
         .background(HomePalette.cell.opacity(0.6), in: RoundedRectangle(cornerRadius: 20))
@@ -506,8 +520,44 @@ private struct DailyCard: View {
         .accessibilityIdentifier("daily-\(tile.key.tier.name)")
     }
 
+    /// This week's Nightmare: one row, with the days left to solve it.
+    private func weeklyButton(_ tile: Tile) -> some View {
+        let solved = tile.solved != nil
+        let daysLeft = tile.key.lastDay - day
+        return Button { onOpen(tile.key) } label: {
+            HStack(spacing: 8) {
+                Text("Weekly").font(.system(.subheadline, design: .rounded).weight(.bold))
+                Text(tile.key.tier.name.capitalized).font(.subheadline).foregroundStyle(HomePalette.muted)
+                Spacer()
+                Group {
+                    if let time = tile.solved {
+                        Label(GameView.clock(time), systemImage: "checkmark")
+                    } else if let time = tile.inProgress {
+                        Text(GameView.clock(time))
+                    } else {
+                        Text(daysLeft == 0 ? "Last day" : "\(daysLeft + 1) days left")
+                    }
+                }
+                .font(.caption.weight(.semibold).monospacedDigit())
+            }
+            .lineLimit(1)
+            .foregroundStyle(solved ? HomePalette.muted : tile.inProgress != nil ? HomePalette.signal : HomePalette.ink)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10 * scale)
+            .background(solved ? HomePalette.cell.opacity(0.5) : HomePalette.paper, in: RoundedRectangle(cornerRadius: 12))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(tile.inProgress != nil && !solved ? HomePalette.signal : .clear, lineWidth: 1.5)
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(solved)
+        .accessibilityLabel(label(tile))
+        .accessibilityIdentifier("weekly")
+    }
+
     private func label(_ tile: Tile) -> String {
-        let name = "Daily \(tile.key.game.title) \(tile.key.tier.name.capitalized)"
+        let name = "\(tile.key.kind) \(tile.key.game.title) \(tile.key.tier.name.capitalized)"
         if let t = tile.solved { return "\(name), solved in \(GameView.clock(t))" }
         if let t = tile.inProgress { return "\(name), in progress \(GameView.clock(t))" }
         return name
