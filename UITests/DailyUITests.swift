@@ -119,5 +119,16 @@ final class DailyUITests: XCTestCase {
                       app.descendants(matching: .any)["calendarStreak"].label)
         XCTAssertTrue(app.descendants(matching: .any)["calendarDailies"].label.hasPrefix("1"),
                       app.descendants(matching: .any)["calendarDailies"].label)
+        app.terminate()
+
+        // After a restart it's still solved, still late, and still no streak.
+        let again = XCUIApplication()
+        again.launchArguments = ["-uitest", "-keepState", "-classic", "-dailyDay", "10", "-dailyCalendar"]
+        again.launch()
+        XCTAssertTrue(again.buttons["calendarDay-3"].waitForExistence(timeout: 10))
+        again.buttons["calendarDay-3"].tap()
+        XCTAssertTrue(again.staticTexts["late"].waitForExistence(timeout: 5))
+        XCTAssertTrue(again.descendants(matching: .any)["calendarStreak"].label.hasPrefix("0"))
+        again.terminate()
     }
 }
