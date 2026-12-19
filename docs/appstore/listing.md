@@ -28,6 +28,9 @@ PLAY YOUR WAY
 • Killer cage helper and remaining sums (optional)
 • Check and reveal when you need them — tracked in your stats, never forced on you
 
+DAILY PUZZLES
+• A new Easy, Hard and Fiendish puzzle every day in each mode, with a streak to keep
+
 STATS
 • Best and average times, streaks, clean solves, and the techniques you've beaten
 • Share a solve when you finish a Nightmare
@@ -35,6 +38,13 @@ STATS
 No accounts, no ads, no tracking. Works offline.
 
 Plays on iPhone and iPad, with full hardware keyboard support.
+
+## What's New in 1.2
+Daily puzzles: a new Easy, Hard and Fiendish puzzle every day in Classic, Killer and Mathdoku, with a daily streak. They're built in, so they work offline.
+
+Smarter hints in Killer and Mathdoku: they work from the cage clues even without pencil marks, lead you to the next digit instead of tidying, and say what each step proves. Tap "Pencil in" to add a hint's marks.
+
+Hints now float over the board instead of pushing it and the keys around.
 
 ## What's New in 1.1
 New: Mathdoku. A third mode with arithmetic cages (+ − × ÷), from 5×5 Easy to 9×9 Nightmare with hidden operations. Every puzzle is solvable by logic, with hints and lessons for every technique. Hold a × cage to see its prime factors.
