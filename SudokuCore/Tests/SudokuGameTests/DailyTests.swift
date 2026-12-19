@@ -107,6 +107,68 @@ import SudokuCore
         }
     }
 
+    /// One weekly Nightmare per game for every week to mid-July 2027, none shared with the library
+    /// or the dailies.
+    @Test func bundledWeekliesCoverTheSameStretch() throws {
+        let library = PuzzleLibrary.load(from: appDir.appendingPathComponent("Library"))
+        let libraryIDs = Set(library.puzzles.values.flatMap { $0.map(\.id) })
+        let lastWeek = DailySchedule.week(of: 212)
+        for game in DailyGame.allCases {
+            let key = DailyKey.weekly(game, day: 0)
+            #expect(key.file == "weekly-\(game.rawValue)-nightmare")
+            let data = try Data(contentsOf: appDir.appendingPathComponent("Daily/\(key.file).json"))
+            if game == .mathdoku {
+                let list = try JSONDecoder().decode([MathdokuPuzzle].self, from: data)
+                #expect(list.count > lastWeek)
+                #expect(Set(list.map(\.id)).count == list.count)
+                #expect(list.allSatisfy { $0.tier == .nightmare })
+            } else {
+                let list = try JSONDecoder().decode([Puzzle].self, from: data)
+                #expect(list.count > lastWeek)
+                #expect(Set(list.map(\.id)).count == list.count)
+                #expect(list.allSatisfy { $0.grade.tier == .nightmare && $0.mode == game.mode })
+                #expect(list.allSatisfy { $0.cages.allSatisfy { c in c.isConnected } })
+                #expect(libraryIDs.isDisjoint(with: list.map(\.id)))
+            }
+        }
+    }
+
+    /// Weeks run Monday to Sunday; week 0 starts Monday 14 December 2026, the day before day 0.
+    @Test func weeksStartOnMonday() {
+        let c = cal("Europe/London")
+        #expect(c.component(.weekday, from: DailySchedule.date(of: DailySchedule.firstDay(ofWeek: 0), calendar: c)) == 2)
+        #expect(DailySchedule.week(of: -1) == 0)
+        #expect(DailySchedule.week(of: 5) == 0)      // Sunday 20 December
+        #expect(DailySchedule.week(of: 6) == 1)      // Monday 21 December
+        #expect(DailySchedule.week(of: -2) == -1)
+        #expect(DailySchedule.week(of: -8) == -1)
+        #expect(DailySchedule.week(of: -9) == -2)
+        for day in -30...300 {
+            let w = DailySchedule.week(of: day)
+            #expect((DailySchedule.firstDay(ofWeek: w)...(DailySchedule.firstDay(ofWeek: w) + 6)).contains(day))
+        }
+        let k = DailyKey.weekly(.killer, day: 10)
+        #expect(k.isWeekly && k.day == 6 && k.lastDay == 12 && k.index == 1)
+        #expect(k.slot == "daily-d6-killer-nightmare" && DailyKey(k.slot) == k)
+        #expect(!DailyKey(game: .killer, tier: .hard, day: 10).isWeekly)
+        #expect(DailyKey(game: .killer, tier: .hard, day: 10).index == 10)
+    }
+
+    /// The streak counts dailies solved on their day or the next; catching up later and weekly
+    /// puzzles don't count. Older saves without a solve day still count.
+    @Test func streakCountsOnlyDailiesSolvedOnTime() {
+        let solved: [String: Double] = [
+            "d1-killer-easy": 60, "d2-classic-hard": 60, "d3-mathdoku-fiendish": 60,
+            "d4-killer-easy": 60, "d6-killer-nightmare": 60, "d0-classic-easy": 60,
+        ]
+        let on = ["d1-killer-easy": 1, "d2-classic-hard": 3, "d3-mathdoku-fiendish": 9, "d4-killer-easy": 4, "d6-killer-nightmare": 6]
+        let days = DailySchedule.streakDays(solved: solved, solvedOn: on)
+        #expect(days == [0, 1, 2, 4])
+        #expect(DailySchedule.bestStreak(solvedDays: days) == 3)
+        #expect(DailySchedule.bestStreak(solvedDays: []) == 0)
+        #expect(DailySchedule.streak(solvedDays: days, today: 5) == 1)
+    }
+
     @Test func keysNeverShareALadderSlot() {
         let k = DailyKey(game: .killer, tier: .hard, day: 4)
         #expect(k.slot == "daily-d4-killer-hard")

@@ -101,7 +101,7 @@ struct MathdokuGameView: View {
         .onChange(of: showLesson) { _, open in if !open { boardFocused = true } }
         .onKeyPress(phases: .down) { press in handleKey(press, s) }
         .regularWidthTypeBoost(regular)
-        .navigationTitle("\(daily == nil ? "" : "Daily · ")Mathdoku · \(tier.name.capitalized)")
+        .navigationTitle("\(daily.map { "\($0.kind) · " } ?? "")Mathdoku · \(tier.name.capitalized)")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbar {
