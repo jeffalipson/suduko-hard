@@ -224,9 +224,9 @@ import SudokuCore
     }
 
     /// Following hints with Auto Pencil on: every skip is a real step on the board the player sees
-    /// (its eliminations are there to make, and true), no harder than Expert, and the puzzle still
+    /// (its eliminations are there to make, and true), never a forcing chain, and the puzzle still
     /// gets solved.
-    @Test(arguments: [Tier.medium, .hard, .expert])
+    @Test(arguments: [Tier.medium, .hard, .expert, .fiendish])
     func killerSkipsAreRealStepsAndStillSolve(tier: Tier) throws {
         var skips = 0
         for puzzle: Puzzle in try load("killer-\(tier.name)") {
@@ -238,7 +238,7 @@ import SudokuCore
                 if let toward = HintEngine.firstStepTowardDigit(on: board, solver: solver) {
                     skips += 1
                     #expect(toward != solver.nextStep(on: board))
-                    #expect(toward.technique.tier <= .expert)
+                    #expect(toward.technique.tier < .nightmare)
                     #expect(!toward.eliminations.isEmpty)
                     #expect(toward.eliminations.allSatisfy { board.candidates[$0.cell].contains($0.digit) && puzzle.solution[$0.cell] != $0.digit })
                 }
@@ -275,9 +275,10 @@ import SudokuCore
 
     /// The step a skip lands on reads only candidates the skipped steps leave alone, so it's there to
     /// be found on the player's board exactly as described.
-    @Test func aSkipLandsOnAStepTheTidyingDoesNotChange() throws {
+    @Test(arguments: ["killer-hard", "killer-fiendish"])
+    func aSkipLandsOnAStepTheTidyingDoesNotChange(file: String) throws {
         var checked = 0
-        for puzzle: Puzzle in try load("killer-hard", 4) {
+        for puzzle: Puzzle in try load(file, 4) {
             var g = GameSession(puzzle: puzzle)
             g.setAutoCandidates(true)
             for _ in 0..<400 {
@@ -288,6 +289,12 @@ import SudokuCore
                     var b = board
                     while let s = solver.nextStep(on: b), s != toward, s.placements.isEmpty { b.apply(s) }
                     for c in toward.patternCells { #expect(b.candidates[c] == board.candidates[c]) }
+                    // Harder steps link their cells through shared houses: those must match too.
+                    if toward.technique.tier > .expert {
+                        for h in Geometry.houses where h.filter(toward.patternCells.contains).count >= 2 {
+                            for c in h { #expect(b.candidates[c] == board.candidates[c]) }
+                        }
+                    }
                     for r in toward.regions { for c in r.cells { for d in toward.digits {
                         #expect(b.candidates[c].contains(d) == board.candidates[c].contains(d))
                     } } }

@@ -127,36 +127,46 @@ public enum HintEngine {
         return out
     }
 
-    /// The first step the next digit depends on. Runs the solver ahead (steps up to Expert only) to the
-    /// first placement, then works back from it: a step counts if it removes a candidate that a later
-    /// counted step, or the placement, looks at (its cells, its houses for its digits, the cages it
-    /// touches). Every technique up to Expert reports all the houses it reads (a fish its base and
-    /// cover sets, a kite its links); chains past that don't, so the run stops before them. Steps before that one are tidying a person would skip. Nil if the run is short anyway,
-    /// reaches no digit, or the first step already counts.
+    /// The first step the next digit depends on. Runs the solver ahead to the first placement, then
+    /// works back from it: a step counts if it removes a candidate that a later counted step, or the
+    /// placement, looks at (its cells, its houses for its digits, the cages it touches). Every technique
+    /// up to Expert reports all the houses it reads (a fish its base and cover sets, a kite its links).
+    /// Harder steps (wings, colouring, chains) list every cell they use, and link them only through
+    /// houses those cells share, so for them every house holding two of their cells counts as read.
+    /// Forcing chains can read anything, so one that counts makes every step before it count too. Steps before the
+    /// first that counts are tidying a person would skip. Nil if the run is short anyway, reaches no
+    /// digit, or the first step already counts.
     static func firstStepTowardDigit(on board: Board, solver: LogicalSolver, budget: Int = 30) -> Step? {
-        let capped = LogicalSolver(techniques: solver.techniques.filter { $0.id.tier <= .expert })
         var b = board
         var run: [Step] = []
         var goal: Step?
         for _ in 0..<budget {
-            guard let s = capped.nextStep(on: b) else { return nil }
+            guard let s = solver.nextStep(on: b) else { return nil }
             if !s.placements.isEmpty { goal = s; break }
             run.append(s)
             b.apply(s)
         }
         guard let goal, run.count > 1 else { return nil }
         var watched = Set<Int>()   // cell * 10 + digit
+        var everything = false
         func watch(_ s: Step) {
+            if s.technique.tier >= .nightmare { everything = true; return }
             var cells = Set(s.patternCells + s.placements.map(\.cell))
+            if s.technique.tier > .expert {
+                // Wings, colouring and chains link their cells through the houses they share: a strong
+                // link needs both ends in one house. Watch every house holding two of the cells.
+                for house in Geometry.houses where house.filter(cells.contains).count >= 2 { cells.formUnion(house) }
+            }
             for cage in board.cages where cage.cells.contains(where: cells.contains) { cells.formUnion(cage.cells) }
             for c in cells { for d in 1...9 { watched.insert(c * 10 + d) } }
             for p in s.patternCandidates { watched.insert(p.cell * 10 + p.digit) }
-            let digits = s.digits.isEmpty ? Array(1...9) : s.digits
+            let digits = s.digits.isEmpty || s.technique.tier > .expert ? Array(1...9) : s.digits
             for c in s.regions.flatMap(\.cells) { for d in digits { watched.insert(c * 10 + d) } }
         }
         watch(goal)
         var first: Int?
-        for i in run.indices.reversed() where run[i].eliminations.contains(where: { watched.contains($0.cell * 10 + $0.digit) }) {
+        for i in run.indices.reversed()
+        where everything || run[i].eliminations.contains(where: { watched.contains($0.cell * 10 + $0.digit) }) {
             first = i
             watch(run[i])
         }
