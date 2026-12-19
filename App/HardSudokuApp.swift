@@ -6,8 +6,10 @@ struct HardSudokuApp: App {
     @State private var model: AppModel
 
     init() {
-        // UI tests start from a clean slate every launch.
-        if AppModel.isUITest { try? FileManager.default.removeItem(at: Persistence.url) }
+        // Each UI test starts clean, unless it relaunches to check what was saved (-keepState).
+        if AppModel.isUITest && !ProcessInfo.processInfo.arguments.contains("-keepState") {
+            try? FileManager.default.removeItem(at: Persistence.url)
+        }
         _model = State(initialValue: AppModel())
     }
     @Environment(\.scenePhase) private var phase

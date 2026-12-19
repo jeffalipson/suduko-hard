@@ -29,9 +29,10 @@ final class DailyUITests: XCTestCase {
 
     /// Solving a daily ticks it off, starts the streak, and can't be replayed.
     func testSolvingADailyMarksTheDay() {
+        let day = 5
         for (game, flag) in [("classic", "-classic"), ("mathdoku", "-mathdoku")] {
             let app = XCUIApplication()
-            app.launchArguments = ["-uitest", flag, "-dailyDay", "5", "-openDaily", "\(game)-easy", "-nearlysolved"]
+            app.launchArguments = ["-uitest", flag, "-dailyDay", "\(day)", "-openDaily", "\(game)-easy", "-nearlysolved"]
             app.launch()
             XCTAssertTrue(app.buttons["digit-1"].waitForExistence(timeout: 15))
             for d in 1...9 where !app.buttons["completionDone"].exists && app.buttons["digit-\(d)"].exists {
@@ -47,6 +48,16 @@ final class DailyUITests: XCTestCase {
             XCTAssertFalse(tile.isEnabled)
             XCTAssertTrue(app.descendants(matching: .any)["dailyStreak"].exists, game)
             app.terminate()
+
+            // Still solved after the app restarts.
+            let again = XCUIApplication()
+            again.launchArguments = ["-uitest", "-keepState", flag, "-dailyDay", "\(day)"]
+            again.launch()
+            let saved = again.buttons["daily-easy"]
+            XCTAssertTrue(saved.waitForExistence(timeout: 15), game)
+            XCTAssertTrue(saved.label.contains("solved"), "\(game) after relaunch: \(saved.label)")
+            XCTAssertFalse(saved.isEnabled)
+            again.terminate()
         }
     }
 }
