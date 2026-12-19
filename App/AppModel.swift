@@ -147,7 +147,8 @@ final class AppModel {
     }
 
     func save() {
-        Persistence.save(SavedState(settings: settings, queues: queues, games: games, mathGames: mathGames, mathQueues: mathQueues))
+        Persistence.save(SavedState(settings: settings, queues: queues, games: games, mathGames: mathGames, mathQueues: mathQueues,
+                                    dailySolved: dailySolved))
     }
 
     /// Tops queues up with freshly generated puzzles (falling back to the library), generating off
